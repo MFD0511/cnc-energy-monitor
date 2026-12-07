@@ -104,9 +104,9 @@ export async function getConnection() {
     return {
       online: result.online,
       lastSeen: result.lastSeen,
-      relays: {
-        1: { on: false, at: Date.now() },
-        2: { on: false, at: Date.now() }
+      relays: result.relays || {
+        1: { on: false, at: null },
+        2: { on: false, at: null }
       }
     };
   } catch (error) {

@@ -7,7 +7,10 @@ const router = express.Router();
 // GET /api/monitoring - Get latest sensor data
 router.get('/monitoring', async (req, res) => {
   try {
-    const data = await database.getLatestSensor();
+    const [data, relays] = await Promise.all([
+      database.getLatestSensor(),
+      database.getRelayStates()
+    ]);
     
     if (!data) {
       return res.status(404).json({ 
@@ -25,8 +28,8 @@ router.get('/monitoring', async (req, res) => {
         p: data.daya_va,
         e: data.energi_kwh,
         run: data.relay_aktif,
-        r1: data.relay_aktif, // Sesuaikan dengan relay channel
-        r2: false, // Sesuaikan dengan relay channel
+        r1: relays[1]?.on ?? data.relay_aktif,
+        r2: relays[2]?.on ?? false,
         warning: data.peringatan,
         sensorOk: data.sensor_ok
       }
@@ -80,14 +83,18 @@ router.get('/history', async (req, res) => {
 // GET /api/connection - Get device connection status
 router.get('/connection', async (req, res) => {
   try {
-    const status = await database.getDeviceStatus();
+    const [status, relays] = await Promise.all([
+      database.getDeviceStatus(),
+      database.getRelayStates()
+    ]);
     
     res.json({
       success: true,
       online: status.online,
       lastSeen: status.last_seen ? new Date(status.last_seen).getTime() : null,
       ipAddress: status.ip_address,
-      firmwareVersion: status.firmware_version
+      firmwareVersion: status.firmware_version,
+      relays
     });
   } catch (error) {
     console.error('[API] Error getting connection status:', error);

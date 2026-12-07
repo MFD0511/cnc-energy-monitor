@@ -82,13 +82,16 @@ class Database {
     }
   }
 
-  // Get sensor history with time range
+  // Get sensor history with time range (chronological order for frontend charts)
   async getSensorHistory(startTime, endTime, limit = 1000) {
     const query = `
-      SELECT * FROM sensor_data
-      WHERE timestamp BETWEEN $1 AND $2
-      ORDER BY timestamp DESC
-      LIMIT $3
+      SELECT * FROM (
+        SELECT * FROM sensor_data
+        WHERE timestamp BETWEEN $1 AND $2
+        ORDER BY timestamp DESC
+        LIMIT $3
+      ) sub
+      ORDER BY timestamp ASC
     `;
     try {
       const result = await this.pool.query(query, [startTime, endTime, limit]);
@@ -115,7 +118,7 @@ class Database {
     }
   }
 
-  // Confirm relay command
+  // Confirm relay command by id
   async confirmRelayCommand(id) {
     const query = `
       UPDATE relay_commands
@@ -129,6 +132,65 @@ class Database {
     } catch (error) {
       console.error('[Database] Confirm relay command error:', error.message);
       throw error;
+    }
+  }
+
+  // Confirm latest matching relay command or record ESP32-reported state
+  async recordConfirmedRelayStatus(channel, state) {
+    try {
+      const updateQuery = `
+        UPDATE relay_commands
+        SET confirmed = true, confirmed_at = NOW()
+        WHERE id = (
+          SELECT id FROM relay_commands
+          WHERE relay_channel = $1 AND command = $2 AND confirmed = false
+          ORDER BY timestamp DESC
+          LIMIT 1
+        )
+        RETURNING *
+      `;
+      const updated = await this.pool.query(updateQuery, [channel, state]);
+      if (updated.rows.length > 0) {
+        return updated.rows[0];
+      }
+
+      const insertQuery = `
+        INSERT INTO relay_commands (relay_channel, command, source, confirmed, confirmed_at)
+        VALUES ($1, $2, 'esp32', true, NOW())
+        RETURNING *
+      `;
+      const inserted = await this.pool.query(insertQuery, [channel, state]);
+      return inserted.rows[0];
+    } catch (error) {
+      console.error('[Database] Record confirmed relay status error:', error.message);
+      throw error;
+    }
+  }
+
+  // Get latest confirmed state for relay channels 1 and 2
+  async getRelayStates() {
+    const query = `
+      SELECT DISTINCT ON (relay_channel) relay_channel, command, COALESCE(confirmed_at, timestamp) AS at
+      FROM relay_commands
+      WHERE confirmed = true AND relay_channel IN (1, 2)
+      ORDER BY relay_channel, COALESCE(confirmed_at, timestamp) DESC
+    `;
+    const relays = {
+      1: { on: false, at: null },
+      2: { on: false, at: null }
+    };
+    try {
+      const result = await this.pool.query(query);
+      for (const row of result.rows) {
+        relays[row.relay_channel] = {
+          on: Boolean(row.command),
+          at: row.at ? new Date(row.at).getTime() : null
+        };
+      }
+      return relays;
+    } catch (error) {
+      console.error('[Database] Get relay states error:', error.message);
+      return relays;
     }
   }
 
@@ -149,12 +211,19 @@ class Database {
     }
   }
 
-  // Get device status
+  // Get device status (treat device as offline if no data received in >15s)
   async getDeviceStatus() {
     const query = 'SELECT * FROM device_status WHERE id = 1';
     try {
       const result = await this.pool.query(query);
-      return result.rows[0];
+      const row = result.rows[0];
+      if (!row) return { online: false, last_seen: null, ip_address: null, firmware_version: null };
+      const lastSeenMs = row.last_seen ? new Date(row.last_seen).getTime() : 0;
+      const isFresh = lastSeenMs > 0 && (Date.now() - lastSeenMs) <= 15000;
+      return {
+        ...row,
+        online: Boolean(row.online && isFresh)
+      };
     } catch (error) {
       console.error('[Database] Get device status error:', error.message);
       throw error;

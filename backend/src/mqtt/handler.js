@@ -121,6 +121,11 @@ class MQTTHandler {
     console.log('[MQTT] Relay status received:', data);
     
     try {
+      if (typeof data.channel === 'number' && typeof data.state === 'boolean') {
+        await database.recordConfirmedRelayStatus(data.channel, data.state);
+        await database.updateDeviceStatus(true);
+      }
+
       // Broadcast relay status ke Frontend
       broadcast({
         type: 'relay_status',

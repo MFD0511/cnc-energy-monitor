@@ -19,8 +19,8 @@ app.use(express.json());
 
 // Health check
 app.get('/health', (req, res) => {
-  res.json({ 
-    status: 'ok', 
+  res.json({
+    status: 'ok',
     timestamp: new Date().toISOString(),
     mqtt: mqttHandler.isConnected(),
     database: database.isConnected()
@@ -38,7 +38,7 @@ const wss = new WebSocketServer({ server, path: '/ws' });
 
 wss.on('connection', (ws) => {
   console.log('[WebSocket] Client connected');
-  
+
   ws.on('message', (message) => {
     console.log('[WebSocket] Received:', message.toString());
   });
@@ -48,9 +48,9 @@ wss.on('connection', (ws) => {
   });
 
   // Send initial status
-  ws.send(JSON.stringify({ 
-    type: 'connected', 
-    timestamp: Date.now() 
+  ws.send(JSON.stringify({
+    type: 'connected',
+    timestamp: Date.now()
   }));
 });
 
